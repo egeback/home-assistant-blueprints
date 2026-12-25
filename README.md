@@ -15,15 +15,19 @@ Automation blueprints for Zigbee wall switches and remotes (Green Power, event e
   (N = 1–4, plus `press_1_and_3` / `release_2_and_4` for two buttons), as EnOcean PTM 216Z Green Power
   switches report in Zigbee2MQTT.
 - **Tap or hold** is decided by the time between the press and release events (the entity's
-  state is the event time). Released before the hold delay (350 ms generic, 400 ms dual light)
+  state is the event time). Released before the hold delay (500 ms generic, 400 ms dual light)
   it is a tap; held longer, the hold action repeats.
+- **No hold action, no waiting** (generic blueprint). A button without a hold action, and the
+  1+3 / 2+4 combinations, run the tap action on the press and ignore the release. Green Power
+  frames sometimes arrive late or not at all, and a tap that waited for a lost or late release
+  would do nothing.
 - **A hold always ends.** The release starts a new run (`mode: restart`), which stops the
   repeat. If the release is lost on the radio, the repeat stops after the set maximum anyway.
 - **No ghost presses.** Changes to `unavailable`/`unknown`, and an old event replayed when the
   entity comes back (e.g. after a restart), are ignored: only events stamped within the last
   5 seconds run.
-- Timing and step size are under the collapsed sections; the defaults match the earlier
-  behaviour, so existing automations keep working after a re-import.
+- Timing and step size are under the collapsed sections; existing automations keep working
+  after a re-import. The generic hold delay default went from 350 to 500 ms on 2026-12-25.
 
 ### Hue dimmer scene cycle
 

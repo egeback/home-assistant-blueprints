@@ -4,8 +4,10 @@ blueprint:
     Any action per button on tap, and a repeated action while the button is held.
     For 4-button remotes whose event entity reports press_N / release_N (N = 1–4),
     such as EnOcean PTM 216Z Green Power switches in Zigbee2MQTT.
-    A press released before the hold delay is a tap; held longer, the hold action
-    repeats until release (at most the set number of times, in case the release is lost).
+    A button without a hold action runs its tap action at once, on the press, so a late
+    or lost release on the radio does not matter. A button with a hold action waits:
+    released before the hold delay it is a tap, held longer the hold action repeats until
+    release (at most the set number of times, in case the release is lost).
   domain: automation
   source_url: https://raw.githubusercontent.com/egeback/home-assistant-blueprints/main/sunricher_four_button_generic.yaml
   homeassistant:
@@ -96,8 +98,11 @@ blueprint:
       input:
         hold_delay:
           name: Hold delay
-          description: A press held longer than this is a hold; released sooner, it is a tap.
-          default: 350
+          description: >
+            For buttons with a hold action: a press held longer than this is a hold; released
+            sooner, it is a tap. Green Power frames can arrive a few hundred ms apart even on a
+            short press, so keep a margin.
+          default: 500
           selector:
             number:
               min: 100
@@ -136,6 +141,15 @@ variables:
   event_ts: "{{ as_timestamp(trigger.to_state.state, 0) }}"
   previous_ts: "{{ as_timestamp(trigger.from_state.state, 0) if trigger.from_state else 0 }}"
   is_tap: "{{ previous_ts > 0 and (event_ts - previous_ts) * 1000 < hold_delay }}"
+  # Which buttons have a hold action. Without one, the tap runs on the press and the release is ignored.
+  hold_1_actions: !input button_1_hold
+  hold_2_actions: !input button_2_hold
+  hold_3_actions: !input button_3_hold
+  hold_4_actions: !input button_4_hold
+  button: "{{ event_type.split('_', 1)[1] if '_' in event_type else '' }}"
+  has_hold: >-
+    {{ {'1': hold_1_actions | count > 0, '2': hold_2_actions | count > 0,
+        '3': hold_3_actions | count > 0, '4': hold_4_actions | count > 0}.get(button, false) }}
 
 triggers:
   - trigger: state
@@ -147,9 +161,14 @@ triggers:
 conditions:
   # A real event is stamped now. An old event replayed when the entity comes back is ignored.
   - "{{ event_ts > as_timestamp(now()) - 5 }}"
+  # A release only matters for a button that waited for it (one with a hold action). Ignoring the
+  # others here keeps a release from restarting the run while the tap action is still running.
+  - "{{ not event_type.startswith('release') or has_hold }}"
 
 actions:
   - choose:
+      - conditions: "{{ event_type == 'press_1' and not has_hold }}"
+        sequence: !input button_1_press
       - conditions: "{{ event_type == 'press_1' }}"
         sequence:
           - delay: { milliseconds: "{{ hold_delay }}" }
@@ -160,6 +179,8 @@ actions:
                   default: !input button_1_hold
                 - delay: { milliseconds: "{{ repeat_interval }}" }
 
+      - conditions: "{{ event_type == 'press_2' and not has_hold }}"
+        sequence: !input button_2_press
       - conditions: "{{ event_type == 'press_2' }}"
         sequence:
           - delay: { milliseconds: "{{ hold_delay }}" }
@@ -170,6 +191,8 @@ actions:
                   default: !input button_2_hold
                 - delay: { milliseconds: "{{ repeat_interval }}" }
 
+      - conditions: "{{ event_type == 'press_3' and not has_hold }}"
+        sequence: !input button_3_press
       - conditions: "{{ event_type == 'press_3' }}"
         sequence:
           - delay: { milliseconds: "{{ hold_delay }}" }
@@ -180,6 +203,8 @@ actions:
                   default: !input button_3_hold
                 - delay: { milliseconds: "{{ repeat_interval }}" }
 
+      - conditions: "{{ event_type == 'press_4' and not has_hold }}"
+        sequence: !input button_4_press
       - conditions: "{{ event_type == 'press_4' }}"
         sequence:
           - delay: { milliseconds: "{{ hold_delay }}" }
@@ -190,7 +215,13 @@ actions:
                   default: !input button_4_hold
                 - delay: { milliseconds: "{{ repeat_interval }}" }
 
-      # Release: the restart above already stopped any hold; a short press runs the tap action.
+      - conditions: "{{ event_type == 'press_1_and_3' }}"
+        sequence: !input button_1_and_3_press
+      - conditions: "{{ event_type == 'press_2_and_4' }}"
+        sequence: !input button_2_and_4_press
+
+      # Release of a button with a hold action: the restart already stopped the hold; a short
+      # press runs the tap action.
       - conditions: "{{ event_type == 'release_1' and is_tap }}"
         sequence: !input button_1_press
       - conditions: "{{ event_type == 'release_2' and is_tap }}"
@@ -199,7 +230,3 @@ actions:
         sequence: !input button_3_press
       - conditions: "{{ event_type == 'release_4' and is_tap }}"
         sequence: !input button_4_press
-      - conditions: "{{ event_type == 'release_1_and_3' and is_tap }}"
-        sequence: !input button_1_and_3_press
-      - conditions: "{{ event_type == 'release_2_and_4' and is_tap }}"
-        sequence: !input button_2_and_4_press
